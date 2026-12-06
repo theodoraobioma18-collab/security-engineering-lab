@@ -69,7 +69,7 @@
                                 "method": "post",
                                 "body": {
                                     "incidentArmId": "@triggerBody()?['object']?['id']",
-                                    "message": "<p class=\"editor-paragraph\">AbuseIPDB Enrichment (automated)<br>IP checked: @{body('Parse_JSON')?['data']?['ipAddress']}<br>Abuse score: @{body('Parse_JSON')?['data']?['abuseConfidenceScore']} /100<br>Total reports: @{body('Parse_JSON')?['data']?['totalReports']}</p><br>"
+                                    "message": "<p class=\"editor-paragraph\">AbuseIPDB Enrichment (automated)<br>IP checked: @{body('Parse_JSON')?['data']?['ipAddress']}<br>Abuse score: @{body('Parse_JSON')?['data']?['abuseConfidenceScore']} /100<br>Total reports: @{body('Parse_JSON')?['data']?['totalReports']}</p><p class=\"editor-paragraph\">IP type: @{if(body('Parse_JSON')?['data']?['isPublic'], 'Public (external IP — reputation applies)', 'Private/internal IP — no external reputation; investigate internally')}</p><br>"
                                 },
                                 "path": "/Incidents/Comment"
                             }
