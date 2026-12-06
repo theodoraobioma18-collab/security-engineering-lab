@@ -1,0 +1,409 @@
+{
+    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "parameters": {
+        "workflows_PB_Enrich_Incident_name": {
+            "defaultValue": "PB-Enrich-Incident",
+            "type": "String"
+        },
+        "connections_azuresentinel_PB_Enrich_Incident_externalid": {
+            "defaultValue": "/subscriptions/56f88480-ae24-4afd-9552-2a92e012b096/resourceGroups/rg-seclab/providers/Microsoft.Web/connections/azuresentinel-PB-Enrich-Incident",
+            "type": "String"
+        },
+        "connections_keyvault_externalid": {
+            "defaultValue": "/subscriptions/56f88480-ae24-4afd-9552-2a92e012b096/resourceGroups/rg-seclab/providers/Microsoft.Web/connections/keyvault",
+            "type": "String"
+        }
+    },
+    "variables": {},
+    "resources": [
+        {
+            "type": "Microsoft.Logic/workflows",
+            "apiVersion": "2019-05-01",
+            "name": "[parameters('workflows_PB_Enrich_Incident_name')]",
+            "location": "eastus",
+            "identity": {
+                "type": "SystemAssigned"
+            },
+            "properties": {
+                "state": "Enabled",
+                "definition": {
+                    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+                    "contentVersion": "1.0.0.0",
+                    "parameters": {
+                        "$connections": {
+                            "defaultValue": {},
+                            "type": "Object"
+                        }
+                    },
+                    "triggers": {
+                        "Microsoft_Sentinel_incident": {
+                            "type": "ApiConnectionWebhook",
+                            "inputs": {
+                                "host": {
+                                    "connection": {
+                                        "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                                    }
+                                },
+                                "body": {
+                                    "callback_url": "@{listCallbackUrl()}"
+                                },
+                                "path": "/incident-creation"
+                            }
+                        }
+                    },
+                    "actions": {
+                        "Add_comment_to_incident_(V3)": {
+                            "runAfter": {
+                                "Parse_JSON": [
+                                    "Succeeded"
+                                ]
+                            },
+                            "type": "ApiConnection",
+                            "inputs": {
+                                "host": {
+                                    "connection": {
+                                        "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                                    }
+                                },
+                                "method": "post",
+                                "body": {
+                                    "incidentArmId": "@triggerBody()?['object']?['id']",
+                                    "message": "<p class=\"editor-paragraph\">AbuseIPDB Enrichment (automated)<br>IP checked: @{body('Parse_JSON')?['data']?['ipAddress']}<br>Abuse score: @{body('Parse_JSON')?['data']?['abuseConfidenceScore']} /100<br>Total reports: @{body('Parse_JSON')?['data']?['totalReports']}</p><br>"
+                                },
+                                "path": "/Incidents/Comment"
+                            }
+                        },
+                        "Get_secret": {
+                            "runAfter": {
+                                "Entities_-_Get_IPs": [
+                                    "Succeeded"
+                                ]
+                            },
+                            "type": "ApiConnection",
+                            "inputs": {
+                                "host": {
+                                    "connection": {
+                                        "name": "@parameters('$connections')['keyvault']['connectionId']"
+                                    }
+                                },
+                                "method": "get",
+                                "path": "/secrets/@{encodeURIComponent('AbuseIPDB-Key')}/value"
+                            },
+                            "runtimeConfiguration": {
+                                "secureData": {
+                                    "properties": [
+                                        "inputs",
+                                        "outputs"
+                                    ]
+                                }
+                            }
+                        },
+                        "HTTP": {
+                            "runAfter": {
+                                "Get_secret": [
+                                    "Succeeded"
+                                ]
+                            },
+                            "type": "Http",
+                            "inputs": {
+                                "uri": "https://api.abuseipdb.com/api/v2/check?ipAddress=@{first(body('Entities_-_Get_IPs')?['IPs'])?['Address']}&maxAgeInDays=90",
+                                "method": "GET",
+                                "headers": {
+                                    "Key": "@{body('Get_secret')?['value']}",
+                                    "Accept": "application/json"
+                                }
+                            },
+                            "runtimeConfiguration": {
+                                "contentTransfer": {
+                                    "transferMode": "Chunked"
+                                }
+                            }
+                        },
+                        "Parse_JSON": {
+                            "runAfter": {
+                                "HTTP": [
+                                    "Succeeded"
+                                ]
+                            },
+                            "type": "ParseJson",
+                            "inputs": {
+                                "content": "@body('HTTP')",
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "type": "object",
+                                            "properties": {
+                                                "ipAddress": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "isPublic": {
+                                                    "type": [
+                                                        "boolean",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "abuseConfidenceScore": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "countryCode": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "usageType": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "isp": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "domain": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "isTor": {
+                                                    "type": [
+                                                        "boolean",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "totalReports": {
+                                                    "type": [
+                                                        "integer",
+                                                        "null"
+                                                    ]
+                                                },
+                                                "lastReportedAt": {
+                                                    "type": [
+                                                        "string",
+                                                        "null"
+                                                    ]
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        "Entities_-_Get_IPs": {
+                            "runAfter": {},
+                            "type": "ApiConnection",
+                            "inputs": {
+                                "host": {
+                                    "connection": {
+                                        "name": "@parameters('$connections')['azuresentinel']['connectionId']"
+                                    }
+                                },
+                                "method": "post",
+                                "body": "@triggerBody()?['object']?['properties']?['relatedEntities']",
+                                "path": "/entities/ip"
+                            }
+                        }
+                    },
+                    "outputs": {}
+                },
+                "parameters": {
+                    "$connections": {
+                        "value": {
+                            "azuresentinel": {
+                                "id": "/subscriptions/56f88480-ae24-4afd-9552-2a92e012b096/providers/Microsoft.Web/locations/eastus/managedApis/azuresentinel",
+                                "connectionId": "[parameters('connections_azuresentinel_PB_Enrich_Incident_externalid')]",
+                                "connectionName": "[concat('azuresentinel-', parameters('workflows_PB_Enrich_Incident_name'))]",
+                                "connectionProperties": {
+                                    "authentication": {
+                                        "type": "ManagedServiceIdentity"
+                                    }
+                                }
+                            },
+                            "keyvault": {
+                                "id": "/subscriptions/56f88480-ae24-4afd-9552-2a92e012b096/providers/Microsoft.Web/locations/eastus/managedApis/keyvault",
+                                "connectionId": "[parameters('connections_keyvault_externalid')]",
+                                "connectionName": "keyvault",
+                                "connectionProperties": {
+                                    "authentication": {
+                                        "type": "ManagedServiceIdentity"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "endpointsConfiguration": {
+                    "workflow": {
+                        "outgoingIpAddresses": [
+                            {
+                                "address": "52.226.216.187"
+                            },
+                            {
+                                "address": "40.76.148.50"
+                            },
+                            {
+                                "address": "20.84.29.18"
+                            },
+                            {
+                                "address": "40.76.174.39"
+                            },
+                            {
+                                "address": "4.156.27.7"
+                            },
+                            {
+                                "address": "4.156.28.117"
+                            },
+                            {
+                                "address": "4.156.25.188"
+                            },
+                            {
+                                "address": "20.242.168.24"
+                            },
+                            {
+                                "address": "4.156.241.165"
+                            },
+                            {
+                                "address": "4.156.243.170"
+                            },
+                            {
+                                "address": "4.156.242.49"
+                            },
+                            {
+                                "address": "4.156.243.164"
+                            },
+                            {
+                                "address": "52.224.145.30"
+                            },
+                            {
+                                "address": "4.156.242.92"
+                            },
+                            {
+                                "address": "4.156.243.172"
+                            },
+                            {
+                                "address": "4.156.241.191"
+                            },
+                            {
+                                "address": "4.156.241.47"
+                            },
+                            {
+                                "address": "4.156.241.229"
+                            },
+                            {
+                                "address": "4.156.242.12"
+                            },
+                            {
+                                "address": "172.212.32.196"
+                            }
+                        ],
+                        "accessEndpointIpAddresses": [
+                            {
+                                "address": "4.156.26.80"
+                            },
+                            {
+                                "address": "4.156.25.14"
+                            },
+                            {
+                                "address": "4.156.25.189"
+                            },
+                            {
+                                "address": "20.242.168.44"
+                            },
+                            {
+                                "address": "4.156.241.183"
+                            },
+                            {
+                                "address": "4.156.243.174"
+                            },
+                            {
+                                "address": "4.156.242.86"
+                            },
+                            {
+                                "address": "4.156.243.165"
+                            },
+                            {
+                                "address": "52.224.145.162"
+                            },
+                            {
+                                "address": "4.156.242.96"
+                            },
+                            {
+                                "address": "4.156.243.173"
+                            },
+                            {
+                                "address": "4.156.241.195"
+                            },
+                            {
+                                "address": "4.156.242.97"
+                            },
+                            {
+                                "address": "4.156.242.26"
+                            },
+                            {
+                                "address": "4.156.242.13"
+                            },
+                            {
+                                "address": "172.212.37.35"
+                            }
+                        ]
+                    },
+                    "connector": {
+                        "outgoingIpAddresses": [
+                            {
+                                "address": "40.71.249.139"
+                            },
+                            {
+                                "address": "40.71.249.205"
+                            },
+                            {
+                                "address": "40.114.40.132"
+                            },
+                            {
+                                "address": "40.71.11.80/28"
+                            },
+                            {
+                                "address": "40.71.15.160/27"
+                            },
+                            {
+                                "address": "52.188.157.160"
+                            },
+                            {
+                                "address": "20.88.153.176/28"
+                            },
+                            {
+                                "address": "20.88.153.192/27"
+                            },
+                            {
+                                "address": "52.151.221.184"
+                            },
+                            {
+                                "address": "52.151.221.119"
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "type": "Microsoft.Logic/workflows/accessKeys",
+            "apiVersion": "2015-02-01-preview",
+            "name": "[concat(parameters('workflows_PB_Enrich_Incident_name'), '/default')]",
+            "dependsOn": [
+                "[resourceId('Microsoft.Logic/workflows', parameters('workflows_PB_Enrich_Incident_name'))]"
+            ],
+            "properties": {}
+        }
+    ]
+}
